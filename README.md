@@ -17,9 +17,7 @@ Place all sh-install files (`install` directory) to your home directory.
 │   ├── system-setup.sh          # run this script for installation (non-root user in graphic mode ONLY!!!)
 │   ├── rathole-client-watch.sh  # SSH/RDP port-forwarding healthcheck/restart script (used by service)
 │   └── happ-upgrade.sh          # xray server (gateway) 2-weekly auto upgrades (used by crontab)
-├── proxy-dns/                   # directory for SOCKS5 + DNS over TLS installation (see README.MD inside)
-│   ├── vpn-routing-start.sh     # start proxy routing shell-script (used by service)
-│   └── vpn-routing-stop.sh      # stop proxy routing shell-script (used by service)
+├── proxy-dns/                   # directory for DNS over TLS installation (see README.MD inside)
 ├── server/                      # (optional) SSH/RDP port-forwarding server settings (copy files as located)
 └── utils/                       # directory for tv-box every-day helpers
     ├── restart-session.sh       # use it for RDP mode restore after hang-ups and for xray server restart
