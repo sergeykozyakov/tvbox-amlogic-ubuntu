@@ -28,7 +28,7 @@ Place all sh-install files (`install` directory) to your home directory.
 
 In order to be informed about config upgrade conflicts (and to resolve them manually later) you may optionally put down some lines to configure notifications. By default, configs remain old ones with updated versions stored separately.
 
-Install `msmtp` and choose **no** for `AppArmor` support
+Install `msmtp` and choose **yes** for `AppArmor` support
 
 ```
 sudo apt update && sudo apt install -y msmtp
@@ -107,16 +107,22 @@ Place `localhost` right after your unique host name (important for mail subject)
 127.0.0.1 your-server-host localhost
 ```
 
-In case you still have to use `AppArmor`, here is the code to force the log file permissions:
+Here goes the `AppArmor` code to force the log file permissions:
 
 ```
 sudo nano /etc/apparmor.d/usr.bin.msmtp
 ```
 
-Add this line to the bottom of the config (before the last `}`):
+Uncomment this line at the bottom of the config:
 
 ```
-  /var/log/msmtp.log rwk,
+  #include <local/usr.bin.msmtp>
+```
+
+Execute the command to add the log file permissions:
+
+```
+echo "/var/log/msmtp.log rwk," | sudo tee -a /etc/apparmor.d/local/usr.bin.msmtp
 ```
 
 Restart AppArmor daemon

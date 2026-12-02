@@ -358,7 +358,7 @@ if [[ "$STAGE" == "2" ]]; then
     echo ""
 
     apt-get update && apt-get install -y libopengl0 network-manager network-manager-gnome hostapd dnsmasq iw curl unzip \
-    gnome-remote-desktop fastfetch logrotate cron unattended-upgrades fail2ban
+    gnome-remote-desktop fastfetch logrotate cron unattended-upgrades fail2ban iptables nftables
 
     echo ""
     echo "Удаление лишних зависимостей и очистка кэша пакетов..."
