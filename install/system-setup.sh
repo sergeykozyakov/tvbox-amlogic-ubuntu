@@ -6,16 +6,10 @@ STAGE_FILE="setup-stage.tmp"
 # Каталог хранения исполняемых файлов системы
 SYSTEM_BIN_DIR="/usr/local/bin"
 
-# Хост для маршрута, если Rathole отключен
-NO_RATHOLE_HOST="9.9.9.9"
-
 # Параметры системы по умолчанию
 DEF_HOSTNAME="amlogic"
 DEF_TIMEZONE="Europe/Moscow"
 DEF_SWAP_SIZE="4G"
-
-# Значения домашней Wi-Fi сети (Client) по умолчанию
-DEF_CLIENT_GATEWAY="192.168.0.1"
 
 # Значения точки доступа (Hotspot) по умолчанию
 DEF_HOTSPOT_SSID="amlogic-ap"
@@ -173,7 +167,6 @@ if [[ ! -f "$STAGE_FILE" ]]; then
         fi
     done
 
-    read -p "Основной шлюз домашней Wi-Fi сети: [$DEF_CLIENT_GATEWAY]: " CLIENT_GATEWAY; CLIENT_GATEWAY="${CLIENT_GATEWAY:-$DEF_CLIENT_GATEWAY}"
     read -p "Имя точки доступа (Hotspot) [$DEF_HOTSPOT_SSID]: " HOTSPOT_SSID; HOTSPOT_SSID="${HOTSPOT_SSID:-$DEF_HOTSPOT_SSID}"
     read -p "Пароль точки доступа [$DEF_HOTSPOT_PASS]: " HOTSPOT_PASS; HOTSPOT_PASS="${HOTSPOT_PASS:-$DEF_HOTSPOT_PASS}"
 
@@ -205,7 +198,6 @@ if [[ ! -f "$STAGE_FILE" ]]; then
     echo "SWAP_SIZE=\"$SWAP_SIZE\"" >> "$STAGE_FILE"
     echo "CLIENT_SSID=\"$CLIENT_SSID\"" >> "$STAGE_FILE"
     echo "CLIENT_PASS=\"$CLIENT_PASS\"" >> "$STAGE_FILE"
-    echo "CLIENT_GATEWAY=\"$CLIENT_GATEWAY\"" >> "$STAGE_FILE"
     echo "HOTSPOT_SSID=\"$HOTSPOT_SSID\"" >> "$STAGE_FILE"
     echo "HOTSPOT_PASS=\"$HOTSPOT_PASS\"" >> "$STAGE_FILE"
     echo "NEED_RATHOLE=\"$NEED_RATHOLE\"" >> "$STAGE_FILE"
@@ -417,7 +409,7 @@ EOF
     NETPLAN_ETH_UUID="$UUID_ETH"
     NETPLAN_ETH_NEED_UPDATE=true
 
-    if [[ -f "$NETPLAN_ETH_FILE" ]] && grep -q "$CLIENT_GATEWAY" "$NETPLAN_ETH_FILE" 2>/dev/null; then
+    if [[ -f "$NETPLAN_ETH_FILE" ]] && grep -q Wired "$NETPLAN_ETH_FILE" 2>/dev/null; then
         echo "Файл настройки проводной сети (eth0 -> Wired) уже обновлен!"
 
         NETPLAN_ETH_NEED_UPDATE=false
@@ -451,10 +443,6 @@ network:
       dhcp6: true
       ipv6-address-generation: "stable-privacy"
       wakeonlan: true
-      routes:
-      - to: ${RATHOLE_HOST:-$NO_RATHOLE_HOST}/32
-        via: ${CLIENT_GATEWAY}
-        metric: 5
       networkmanager:
         uuid: "${NETPLAN_ETH_UUID}"
         name: "Wired"
@@ -519,10 +507,6 @@ network:
             passthrough:
               ipv6.ip6-privacy: "-1"
               proxy._: ""
-      routes:
-      - to: ${RATHOLE_HOST:-$NO_RATHOLE_HOST}/32
-        via: ${CLIENT_GATEWAY}
-        metric: 10
       networkmanager:
         uuid: "${NETPLAN_CLIENT_UUID}"
         name: "Client"
