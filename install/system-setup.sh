@@ -86,40 +86,6 @@ if [[ ! -f "$STAGE_FILE" ]]; then
     echo "=== [ЭТАП 1] Первоначальная настройка ==="
     echo ""
 
-    echo "Настройка автовхода в систему от имени текущего пользователя..."
-
-    GDM_CONFIG_FILE="/etc/gdm3/custom.conf"
-
-    if [[ -f "$GDM_CONFIG_FILE" ]]; then
-        if grep -v "^[[:space:]]*#" "$GDM_CONFIG_FILE" | grep -E -q "^[[:space:]]*AutomaticLoginEnable[[:space:]]*=[[:space:]]*true" && \
-           grep -v "^[[:space:]]*#" "$GDM_CONFIG_FILE" | grep -E -q "^[[:space:]]*AutomaticLogin[[:space:]]*=[[:space:]]*${SUDO_USER:-$USER}"; then
-            echo "Автовход в систему от имени текущего пользователя уже настроен!"
-        else
-            if ! grep -q "^[[:space:]]*\[daemon\]" "$GDM_CONFIG_FILE"; then
-                sed -i '1i [daemon]' "$GDM_CONFIG_FILE"
-            fi
-
-            if grep -E -q "^[[:space:]]*#\?[[:space:]]*AutomaticLoginEnable" "$GDM_CONFIG_FILE"; then
-                sed -i -E 's/^#?\s*AutomaticLoginEnable\s*=\s*.*/AutomaticLoginEnable = true/' "$GDM_CONFIG_FILE"
-            fi
-
-            if grep -E -q "^[[:space:]]*#\?[[:space:]]*AutomaticLogin[[:space:]]*=" "$GDM_CONFIG_FILE"; then
-                sed -i -E "s/^#?\s*AutomaticLogin\s*=\s*.*/AutomaticLogin = ${SUDO_USER:-$USER}/" "$GDM_CONFIG_FILE"
-            fi
-
-            if ! grep -E -q "^[[:space:]]*#\?[[:space:]]*AutomaticLoginEnable" "$GDM_CONFIG_FILE"; then
-                sed -i '/^[[:space:]]*\[daemon\]/a AutomaticLoginEnable = true' "$GDM_CONFIG_FILE"
-            fi
-
-            if ! grep -E -q "^[[:space:]]*#\?[[:space:]]*AutomaticLogin[[:space:]]*=" "$GDM_CONFIG_FILE"; then
-                sed -i "/^[[:space:]]*AutomaticLoginEnable/a AutomaticLogin = ${SUDO_USER:-$USER}" "$GDM_CONFIG_FILE"
-            fi
-        fi
-    else
-        echo "Файл $GDM_CONFIG_FILE не найден! Пропуск этапа..."
-    fi
-
-    echo ""
     echo "Настройка русского языка в консоли..."
 
     ENV_FILE="/etc/environment"
@@ -357,6 +323,12 @@ if [[ "$STAGE" == "2" ]]; then
 
     apt-get autoremove --purge -y && apt-get clean
 
+    echo ""
+    echo "Установка snap-пакета v2rayA..."
+    echo ""
+
+    snap install v2raya
+
     echo "Настройка автоматического обновления пакетов..."
 
     UPDATER_CONFIG_FILE="/etc/apt/apt.conf.d/50unattended-upgrades"
@@ -577,6 +549,42 @@ EOF
         chmod 600 "$NETPLAN_HOTSPOT_FILE" >/dev/null
     fi
 
+    echo ""
+    echo "Настройка systemd-resolved для работы в режиме DNS over TLS (DoT)..."
+
+    RESOLVED_CONFIG_DIR="/etc/systemd/resolved.conf.d"
+    RESOLVED_CONFIG_SECURE_DNS_FILE="99-secure-dns.conf"
+
+    if [[ ! -f "$RESOLVED_CONFIG_DIR/$RESOLVED_CONFIG_SECURE_DNS_FILE" ]]; then
+        mkdir -p "$RESOLVED_CONFIG_DIR"
+
+        tee "$RESOLVED_CONFIG_DIR/$RESOLVED_CONFIG_SECURE_DNS_FILE" >/dev/null <<EOF
+[Resolve]
+DNS=1.1.1.1 8.8.8.8
+FallbackDNS=9.9.9.9
+DNSOverTLS=yes
+EOF
+    else
+        echo "Настройка systemd-resolved для работы в режиме DNS over TLS (DoT) уже выполнена!"
+    fi
+
+    echo ""
+    echo "Настройка NetworkManager для работы в режиме DNS over TLS (DoT)..."
+
+    DNSMASQ_CONFIG_DIR="/etc/NetworkManager/dnsmasq.d"
+    DNSMASQ_CONFIG_SECURE_DNS_FILE="secure-dns.conf"
+
+    if [[ ! -f "$DNSMASQ_CONFIG_DIR/$DNSMASQ_CONFIG_SECURE_DNS_FILE" ]]; then
+        mkdir -p "$DNSMASQ_CONFIG_DIR"
+
+        tee "$DNSMASQ_CONFIG_DIR/$DNSMASQ_CONFIG_SECURE_DNS_FILE" >/dev/null <<EOF
+no-resolv
+server=127.0.0.53
+EOF
+    else
+        echo "Настройка NetworkManager для работы в режиме DNS over TLS (DoT) уже выполнена!"
+    fi
+
     echo "Остановка служб устаревших менеджеров сетей..."
 
     systemctl mask --now systemd-networkd-wait-online.service >/dev/null 2>&1
@@ -587,13 +595,17 @@ EOF
     rm -f /run/systemd/network/* >/dev/null 2>&1
     rm -rf /etc/NetworkManager/system-connections/* >/dev/null 2>&1
 
-    echo "Применение конфигурационных файлов netplan..."
+    echo "Применение настроек конфигурационных файлов Netplan..."
 
     netplan apply >/dev/null 2>&1
 
     echo "Перезапуск службы NetworkManager для применения сетевых настроек..."
 
     systemctl restart NetworkManager >/dev/null 2>&1
+
+    echo "Перезапуск службы systemd-resolved для применения сетевых настроек..."
+
+    systemctl restart systemd-resolved >/dev/null 2>&1
 
     echo "Настройка маршрутизации трафика в ядре Linux..."
 
@@ -605,46 +617,74 @@ EOF
         echo "Маршрутизация трафика в ядре Linux уже настроена!"
     fi
 
-    echo "Применение настроек маршрутизации трафика в ядре Linux..."
-
-    sysctl -p "$SYSCTL_CONFIG_IP_FORWARD_FILE" >/dev/null
-
     echo ""
-    echo "Загрузка дистрибутива Happ Proxy..."
+    echo "Настройка интерфейса локальной петли в ядре Linux..."
 
-    HAPP_BIN="Happ.linux.arm64.deb"
-    HAPP_URL="https://github.com/Happ-proxy/happ-desktop/releases/latest/download/$HAPP_BIN"
+    SYSCTL_CONFIG_IPV6_LO_FILE="/etc/sysctl.d/99-ipv6-lo.conf"
 
-    if [[ ! -f "$HAPP_BIN" ]]; then
-        curl -SL "$HAPP_URL" -o "$HAPP_BIN"
+    if [[ ! -f "$SYSCTL_CONFIG_IPV6_LO_FILE" ]]; then
+        tee "$SYSCTL_CONFIG_IPV6_LO_FILE" >/dev/null <<EOF
+net.ipv6.conf.all.disable_ipv6=0
+net.ipv6.conf.default.disable_ipv6=1
+net.ipv6.conf.lo.disable_ipv6=0
+EOF
     else
-        echo "Дистрибутив Happ Proxy уже загружен!"
-    fi
-
-    echo "Установка дистрибутива Happ Proxy..."
-
-    HAPP_APT_NAME="happ"
-
-    if dpkg -s "$HAPP_APT_NAME" >/dev/null 2>&1; then
-        echo "Дистрибутив Happ Proxy уже установлен!"
-    else
-        echo "Распаковка пакета Happ Proxy..."
-        echo ""
-
-        dpkg -i "$HAPP_BIN" || true
-
-        echo "Установка недостающих зависимостей и завершение установки Happ Proxy..."
-        echo ""
-
-        apt-get install -f -y
+        echo "Настройка интерфейса локальной петли в ядре Linux уже выполнена!"
     fi
 
     echo ""
-    echo "Запустите Happ Proxy вручную, введите ключ, настройте автозапуск при старте системы и автоподключение к последней локации"
-    echo "Выберите и подключите желаемую локацию с лучшим пингом в TUN-режиме и возвращайтесь в это окно"
+    echo "Применение настроек в ядре Linux..."
+
+    sysctl --system >/dev/null
+
+    echo ""
+    echo "Настройка nftables для прямого доступа к SSH, RDP, v2rayA без прокси..."
+
+    NFTABLES_CONFIG_FILE="/etc/nftables.conf"
+    NFTABLES_CONFIG_DIR="/etc/nftables.d"
+    NFTABLES_CONFIG_PORTS_BYPASS_FILE="ports-bypass.nft"
+
+    if [[ ! -f "$NFTABLES_CONFIG_DIR/$NFTABLES_CONFIG_PORTS_BYPASS_FILE" ]]; then
+        mkdir -p "$NFTABLES_CONFIG_DIR"
+        systemctl enable nftables >/dev/null 2>&1
+
+        tee "$NFTABLES_CONFIG_DIR/$NFTABLES_CONFIG_PORTS_BYPASS_FILE" > /dev/null <<EOF
+table inet ports-bypass {
+    chain output {
+        type route hook output priority mangle - 10; policy accept;
+
+        # Servers: SSH, RDP, v2rayA
+        tcp sport { 22, 3389, 2017 } accept
+        udp sport 3389 accept
+
+        # Clients: Rathole
+        tcp dport { ${RATHOLE_PORT:-$DEF_RATHOLE_PORT} } accept
+        udp dport { ${RATHOLE_PORT:-$DEF_RATHOLE_PORT} } accept
+    }
+}
+EOF
+
+        INCLUDE_LINE="include \"$NFTABLES_CONFIG_DIR/*.nft\""
+        grep -Fq "$INCLUDE_LINE" "$NFTABLES_CONFIG_FILE" || printf '\n%s\n' "$INCLUDE_LINE" | tee -a "$NFTABLES_CONFIG_FILE" > /dev/null
+
+        echo ""
+        echo "Применение настроек nftables для прямого доступа..."
+
+        nft -f "$NFTABLES_CONFIG_FILE"
+    else
+        echo "Настройка nftables для прямого доступа к SSH, RDP, v2rayA без прокси уже выполнена!"
+    fi
+
+    echo ""
+    echo "Выполните настройку v2rayA в браузере по адресу http://localhost:2017"
+    echo " - установите пароль администратора и введите ключ подписки"
+    echo " - отключите в настройках DNS-перехват и DNS-службу (DNS over TLS настроен на уровне системы)"
+    echo " - укажите автообновление подписки раз в 4 часа (без галочки добавления новых серверов)"
+    echo " - подключите RoutingA для России и локальных/частных сетей, включите режим tproxy и следование правилам RoutingA"
+    echo " - выберите и подключите желаемую локацию с лучшим пингом (добавив ее в список прокси) и возвращайтесь в это окно"
     echo ""
 
-    read -p "После настройки Happ нажмите [Enter]..."
+    read -p "После настройки v2rayA нажмите [Enter]..."
 
 
     if [[ "$NEED_RATHOLE" == "true" ]]; then
@@ -791,63 +831,21 @@ EOF
         fi
     fi
 
-    echo "Установка скрипта обновлений Happ Proxy..."
+    echo "Установка скрипта очистки устаревших snap-пакетов..."
 
-    HAPP_URGRADE_SH="happ-upgrade.sh"
+    SNAP_CLEAN_SH="snap-clean.sh"
 
-    if [[ ! -f "$SYSTEM_BIN_DIR/$HAPP_URGRADE_SH" ]]; then
-        if [[ -f "$HAPP_URGRADE_SH" ]]; then
-            chmod +x "$HAPP_URGRADE_SH"
-            cp "$HAPP_URGRADE_SH" "$SYSTEM_BIN_DIR/"
-            rm -f "$HAPP_URGRADE_SH"
+    if [[ ! -f "$SYSTEM_BIN_DIR/$SNAP_CLEAN_SH" ]]; then
+        if [[ -f "$SNAP_CLEAN_SH" ]]; then
+            chmod +x "$SNAP_CLEAN_SH"
+            cp "$SNAP_CLEAN_SH" "$SYSTEM_BIN_DIR/"
+            rm -f "$SNAP_CLEAN_SH"
         else
-            echo "ОШИБКА! Скрипт обновлений Happ Proxy ($HAPP_URGRADE_SH) не найден в текущей папке! Настройка будет прервана"
+            echo "ОШИБКА! Скрипт очистки устаревших snap-пакетов ($SNAP_CLEAN_SH) не найден в текущей папке! Настройка будет прервана"
             exit 1
         fi
     else
-        echo "Скрипт обновлений Happ Proxy уже установлен!"
-    fi
-
-    echo "Настройка ротации логов Happ Proxy..."
-
-    HAPP_LOG_FILE="/var/log/happd.log"
-    HAPP_LOG_ROTATE_FILE="/etc/logrotate.d/happd"
-
-    if [[ ! -f "$HAPP_LOG_ROTATE_FILE" ]]; then
-        tee "$HAPP_LOG_ROTATE_FILE" >/dev/null <<EOF
-${HAPP_LOG_FILE} {
-    weekly
-    rotate 4
-    compress
-    missingok
-    notifempty
-}
-EOF
-
-        chmod 644 "$HAPP_LOG_ROTATE_FILE" >/dev/null
-    else
-        echo "Ротация логов Happ Proxy уже настроена!"
-    fi
-
-    echo "Настройка ротации логов скрипта обновлений Happ Proxy..."
-
-    HAPP_URGRADE_LOG_FILE="/var/log/happ-upgrade.log"
-    HAPP_URGRADE_LOG_ROTATE_FILE="/etc/logrotate.d/happ-upgrade"
-
-    if [[ ! -f "$HAPP_URGRADE_LOG_ROTATE_FILE" ]]; then
-        tee "$HAPP_URGRADE_LOG_ROTATE_FILE" >/dev/null <<EOF
-${HAPP_URGRADE_LOG_FILE} {
-    monthly
-    rotate 3
-    compress
-    missingok
-    notifempty
-}
-EOF
-
-        chmod 644 "$HAPP_URGRADE_LOG_ROTATE_FILE" >/dev/null
-    else
-        echo "Ротация логов скрипта обновлений Happ Proxy уже настроена!"
+        echo "Скрипт очистки устаревших snap-пакетов уже установлен!"
     fi
 
     if [[ "$NEED_RATHOLE" == "true" ]]; then
@@ -859,7 +857,7 @@ EOF
             CURRENT_CRON=$(EDITOR=cat crontab -e 2>/dev/null || true)
         fi
 
-        RATHOLE_WATCH_CRON_JOB="*/15 * *    * * $SYSTEM_BIN_DIR/$RATHOLE_WATCH_SH --config $RATHOLE_CONFIG_DIR/$RATHOLE_CONFIG_FILE >/dev/null 2>&1"
+        RATHOLE_WATCH_CRON_JOB="*/15 * * * * $SYSTEM_BIN_DIR/$RATHOLE_WATCH_SH --config $RATHOLE_CONFIG_DIR/$RATHOLE_CONFIG_FILE >/dev/null 2>&1"
 
         if echo "$CURRENT_CRON" | grep -Fq "$RATHOLE_WATCH_CRON_JOB"; then
             echo "Периодический запуск скрипта аварийного перезапуска Rathole уже настроен!"
@@ -868,7 +866,7 @@ EOF
         fi
     fi
 
-    echo "Настройка периодического запуска скрипта обновлений Happ Proxy раз в 2 недели..."
+    echo "Настройка периодического запуска скрипта очистки устаревших snap-пакетов раз в неделю..."
 
     CURRENT_CRON=$(crontab -l 2>/dev/null || true)
 
@@ -876,12 +874,12 @@ EOF
         CURRENT_CRON=$(EDITOR=cat crontab -e 2>/dev/null || true)
     fi
 
-    HAPP_UPGRADE_CRON_JOB="0    4 1,15 * * $SYSTEM_BIN_DIR/$HAPP_URGRADE_SH >> $HAPP_URGRADE_LOG_FILE 2>&1"
+    SNAP_CLEAN_CRON_JOB="0    4 * * 0 $SYSTEM_BIN_DIR/$SNAP_CLEAN_SH >/dev/null 2>&1"
 
-    if echo "$CURRENT_CRON" | grep -Fq "$HAPP_UPGRADE_CRON_JOB"; then
-        echo "Периодический запуск скрипта обновлений Happ Proxy раз в 2 недели уже настроен!"
+    if echo "$CURRENT_CRON" | grep -Fq "$SNAP_CLEAN_CRON_JOB"; then
+        echo "Периодический запуск скрипта очистки устаревших snap-пакетов раз в неделю уже настроен!"
     else
-        { echo "$CURRENT_CRON"; echo "$HAPP_UPGRADE_CRON_JOB"; } | crontab - >/dev/null
+        { echo "$CURRENT_CRON"; echo "$SNAP_CLEAN_CRON_JOB"; } | crontab - >/dev/null
     fi
 
     SSHD_CONFIG_FILE="/etc/ssh/sshd_config"
