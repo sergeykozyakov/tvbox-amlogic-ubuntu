@@ -649,15 +649,17 @@ EOF
         systemctl enable nftables >/dev/null 2>&1
 
         tee "$NFTABLES_CONFIG_DIR/$NFTABLES_CONFIG_PORTS_BYPASS_FILE" > /dev/null <<EOF
+table inet ports-bypass
+delete table inet ports-bypass
+
 table inet ports-bypass {
     chain output {
         type route hook output priority mangle - 10; policy accept;
+        oifname "lo" accept
 
-        # Servers: SSH, RDP, v2rayA
         tcp sport { 22, 3389, 2017 } accept
         udp sport 3389 accept
 
-        # Clients: Rathole
         tcp dport { ${RATHOLE_PORT:-$DEF_RATHOLE_PORT} } accept
         udp dport { ${RATHOLE_PORT:-$DEF_RATHOLE_PORT} } accept
     }
@@ -679,7 +681,7 @@ EOF
     echo "Выполните настройку v2rayA в браузере по адресу http://localhost:2017"
     echo " - установите пароль администратора и введите ключ подписки"
     echo " - отключите в настройках DNS-перехват и DNS-службу (DNS over TLS настроен на уровне системы)"
-    echo " - укажите автообновление подписки раз в 4 часа (без галочки добавления новых серверов)"
+    echo " - настройте автообновление только при запуске службы (без галочки добавления новых серверов)"
     echo " - подключите RoutingA для России и локальных/частных сетей, включите режим tproxy и следование правилам RoutingA"
     echo " - выберите и подключите желаемую локацию с лучшим пингом (добавив ее в список прокси) и возвращайтесь в это окно"
     echo ""
@@ -880,6 +882,22 @@ EOF
         echo "Периодический запуск скрипта очистки устаревших snap-пакетов раз в неделю уже настроен!"
     else
         { echo "$CURRENT_CRON"; echo "$SNAP_CLEAN_CRON_JOB"; } | crontab - >/dev/null
+    fi
+
+    echo "Настройка запуска автообновления подписки v2rayA каждую ночь..."
+
+    CURRENT_CRON=$(crontab -l 2>/dev/null || true)
+
+    if [[ -z "$CURRENT_CRON" ]]; then
+        CURRENT_CRON=$(EDITOR=cat crontab -e 2>/dev/null || true)
+    fi
+
+    V2RAYA_SUBS_REFRESH_CRON_JOB="30   4 * * * snap restart v2raya >/dev/null 2>&1"
+
+    if echo "$CURRENT_CRON" | grep -Fq "$V2RAYA_SUBS_REFRESH_CRON_JOB"; then
+        echo "Настройка запуска автообновления подписки v2rayA каждую ночь уже выполнена!"
+    else
+        { echo "$CURRENT_CRON"; echo "$V2RAYA_SUBS_REFRESH_CRON_JOB"; } | crontab - >/dev/null
     fi
 
     SSHD_CONFIG_FILE="/etc/ssh/sshd_config"
